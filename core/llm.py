@@ -6,6 +6,8 @@ Bridge to the language model (Ollama): turns a question into a SQL query.
 import re
 
 import ollama
+import pandas as pd
+
 
 MODEL_NAME = "qwen2.5-coder:3b"
 
@@ -65,3 +67,62 @@ def generate_sql(question: str, schema_text: str) -> str:
         options={"temperature": 0},
     )
     return clean_sql(response["message"]["content"])
+
+def _fmt(value) -> str:
+    """Format a number with thousands separators."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if float(value).is_integer():
+            return f"{int(value):,}"
+        return f"{value:,.2f}"
+    return str(value)
+
+
+def key_facts(result_df: pd.DataFrame) -> str:
+    """Compute exact facts with pandas, so the model does not have to."""
+    numeric = [
+        c for c in result_df.columns
+        if pd.api.types.is_numeric_dtype(result_df[c])
+        and not pd.api.types.is_bool_dtype(result_df[c])
+    ]
+    labels = [c for c in result_df.columns if c not in numeric]
+
+    facts = [f"Number of rows: {len(result_df)}"]
+    if numeric and result_df[numeric[0]].notna().any():
+        num = numeric[0]
+        top = result_df.loc[result_df[num].idxmax()]
+        low = result_df.loc[result_df[num].idxmin()]
+        top_label = f"{top[labels[0]]} " if labels else ""
+        low_label = f"{low[labels[0]]} " if labels else ""
+        facts.append(f"Highest {num}: {top_label}({_fmt(top[num])})")
+        facts.append(f"Lowest {num}: {low_label}({_fmt(low[num])})")
+    return "\n".join(facts)
+
+
+def summarize_result(question: str, result_df, max_rows: int = 30) -> str:
+    """Ask the model to phrase a short summary from facts computed in Python."""
+    if result_df is None or result_df.empty:
+        return "The query returned no rows."
+
+    facts = key_facts(result_df)
+    preview = result_df.head(max_rows).to_string(index=False)
+    prompt = f"""You are a data analyst. Write a summary of exactly 2 to 3 sentences of plain prose.
+Do NOT use bullet points and do NOT list every row.
+Build the summary from the KEY FACTS below, copying names and numbers exactly as written.
+Use the table only for extra context. Do not invent anything.
+Answer in the same language as the question.
+
+Question: {question}
+
+KEY FACTS (exact, computed by the program):
+{facts}
+
+Table (first {min(len(result_df), max_rows)} rows):
+{preview}
+
+Answer:"""
+    response = ollama.chat(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}],
+        options={"temperature": 0.2},
+    )
+    return response["message"]["content"].strip()
