@@ -38,6 +38,9 @@ SQL: SELECT "category", AVG("price") AS avg_price FROM "t" GROUP BY "category" O
 Question: How many rows are there?
 SQL: SELECT COUNT(*) AS total_rows FROM "t"
 
+Question: Are "price" and "amount" correlated?
+SQL: SELECT CORR("price", "amount") AS correlation FROM "t"
+
 Question: {question}
 SQL:"""
 
@@ -95,6 +98,8 @@ def key_facts(result_df: pd.DataFrame) -> str:
         low_label = f"{low[labels[0]]} " if labels else ""
         facts.append(f"Highest {num}: {top_label}({_fmt(top[num])})")
         facts.append(f"Lowest {num}: {low_label}({_fmt(low[num])})")
+        facts.append(f"Mean {num}: {_fmt(result_df[num].mean())}")
+        facts.append(f"Median {num}: {_fmt(result_df[num].median())}")
     return "\n".join(facts)
 
 

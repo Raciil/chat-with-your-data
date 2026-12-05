@@ -99,3 +99,23 @@ def get_column_info(df: pd.DataFrame) -> pd.DataFrame:
         "missing_%": (df.isna().mean() * 100).round(1).values,
         "example": examples,
     })
+
+
+def data_quality(df: pd.DataFrame) -> dict:
+    """duplicates, missing values, outliers (IQR)."""
+    outliers = {}
+    numeric = df.select_dtypes(include="number")
+    for col in numeric.columns:
+        q1, q3 = numeric[col].quantile(0.25), numeric[col].quantile(0.75)
+        iqr = q3 - q1
+        if iqr == 0:
+            continue
+        count = int(((numeric[col] < q1 - 1.5 * iqr) | (numeric[col] > q3 + 1.5 * iqr)).sum())
+        if count:
+            outliers[col] = count
+
+    return {
+        "duplicate_rows": int(df.duplicated().sum()),
+        "missing_cells": int(df.isna().sum().sum()),
+        "outliers": outliers,
+    }

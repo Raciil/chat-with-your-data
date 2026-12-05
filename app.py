@@ -8,7 +8,7 @@ import streamlit as st
 from core.charts import auto_chart
 from core.database import Database
 from core.llm import generate_sql, summarize_result
-from core.loader import get_column_info, load_file
+from core.loader import data_quality, get_column_info, load_file
 from core.sql_guard import validate_sql
 
 TABLE_NAME = "data"
@@ -31,7 +31,7 @@ if uploaded is not None:
                 df = load_file(uploaded)
                 db = Database()
                 db.load_dataframe(df, TABLE_NAME)
-            st.session_state.update(file_id=file_id, df=df, db=db, messages=[])
+                st.session_state.update(file_id=file_id, df=df, db=db, messages=[],quality=data_quality(df))
         except Exception as error:
             st.sidebar.error(f"Could not load the file: {error}")
 
@@ -48,6 +48,19 @@ with st.sidebar.expander("Column details"):
 
 with st.expander("Preview of the data"):
     st.dataframe(df.head(20))
+
+with st.expander("Data quality"):
+    report = st.session_state["quality"]
+    left, right = st.columns(2)
+    left.metric("Duplicate rows", f"{report['duplicate_rows']:,}")
+    right.metric("Missing cells", f"{report['missing_cells']:,}")
+    if report["outliers"]:
+        st.write("Outliers per numeric column (IQR rule)")
+        ranked = sorted(report["outliers"].items(), key=lambda item: item[1], reverse=True)
+        st.dataframe(
+            {"column": [name for name, _ in ranked], "outliers": [count for _, count in ranked]},
+            hide_index=True,
+        )
 
 
 # ---------- Pipeline ----------
