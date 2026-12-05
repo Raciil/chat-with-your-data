@@ -1,8 +1,3 @@
-"""
-app.py
-Streamlit interface: upload a dataset, ask questions, get SQL, table, chart, summary.
-"""
-
 import streamlit as st
 
 from core.charts import auto_chart
@@ -13,52 +8,65 @@ from core.sql_guard import validate_sql
 
 TABLE_NAME = "data"
 
-st.set_page_config(page_title="Chat with your data", page_icon="💬", layout="wide")
-st.title("💬 Chat with your data")
+st.set_page_config(page_title="Discutez avec vos données", page_icon="💬", layout="wide")
+st.title("💬 Discutez avec vos données")
 
 
-# ---------- Sidebar: upload ----------
-st.sidebar.header("1. Your dataset")
+def fmt(number: int) -> str:
+    """Format a number the French way: 34 868 instead of 34,868."""
+    return f"{number:,}".replace(",", " ")
+
+
+# ---------- Barre latérale : import ----------
+st.sidebar.header("1. Votre jeu de données")
 uploaded = st.sidebar.file_uploader(
-    "Upload a CSV or Excel file", type=["csv", "xlsx", "xls", "parquet"]
+    "Importez un fichier CSV ou Excel", type=["csv", "xlsx", "xls", "parquet"]
 )
 
 if uploaded is not None:
     file_id = (uploaded.name, uploaded.size)
     if st.session_state.get("file_id") != file_id:
         try:
-            with st.spinner("Loading the dataset..."):
+            with st.spinner("Chargement du jeu de données..."):
                 df = load_file(uploaded)
                 db = Database()
                 db.load_dataframe(df, TABLE_NAME)
-                st.session_state.update(file_id=file_id, df=df, db=db, messages=[],quality=data_quality(df))
+                st.session_state.update(
+                    file_id=file_id, df=df, db=db, messages=[],
+                    quality=data_quality(df),
+                )
         except Exception as error:
-            st.sidebar.error(f"Could not load the file: {error}")
+            st.sidebar.error(f"Impossible de charger le fichier : {error}")
 
 if "db" not in st.session_state:
-    st.info("👈 Upload a CSV or Excel file in the sidebar to start.")
+    st.info("👈 Importez un fichier CSV ou Excel dans la barre latérale pour commencer.")
     st.stop()
 
 df = st.session_state["df"]
 db = st.session_state["db"]
 
-st.sidebar.success(f"{len(df):,} rows × {len(df.columns)} columns")
-with st.sidebar.expander("Column details"):
-    st.dataframe(get_column_info(df), hide_index=True)
+st.sidebar.success(f"{fmt(len(df))} lignes × {len(df.columns)} colonnes")
+with st.sidebar.expander("Détail des colonnes"):
+    info = get_column_info(df).rename(columns={
+        "column": "colonne", "type": "type",
+        "missing_%": "% manquant", "example": "exemple",
+    })
+    st.dataframe(info, hide_index=True)
 
-with st.expander("Preview of the data"):
+with st.expander("Aperçu des données"):
     st.dataframe(df.head(20))
 
-with st.expander("Data quality"):
+with st.expander("Qualité des données"):
     report = st.session_state["quality"]
     left, right = st.columns(2)
-    left.metric("Duplicate rows", f"{report['duplicate_rows']:,}")
-    right.metric("Missing cells", f"{report['missing_cells']:,}")
+    left.metric("Lignes en double", fmt(report["duplicate_rows"]))
+    right.metric("Cellules manquantes", fmt(report["missing_cells"]))
     if report["outliers"]:
-        st.write("Outliers per numeric column (IQR rule)")
+        st.write("Valeurs aberrantes par colonne numérique (règle de l'IQR)")
         ranked = sorted(report["outliers"].items(), key=lambda item: item[1], reverse=True)
         st.dataframe(
-            {"column": [name for name, _ in ranked], "outliers": [count for _, count in ranked]},
+            {"colonne": [name for name, _ in ranked],
+             "valeurs aberrantes": [count for _, count in ranked]},
             hide_index=True,
         )
 
@@ -69,42 +77,42 @@ def answer_question(question: str) -> dict:
     entry = {"question": question, "sql": None, "df": None,
              "fig": None, "summary": None, "error": None}
 
-    # 1. The model writes the SQL
+    # 1. Le modèle écrit la requête SQL
     try:
         raw_sql = generate_sql(question, db.get_schema_text())
     except Exception as error:
-        entry["error"] = f"Could not reach the language model. Is Ollama running? ({error})"
+        entry["error"] = f"Impossible de joindre le modèle de langage. Ollama est-il lancé ? ({error})"
         return entry
     entry["sql"] = raw_sql
 
-    # 2. Security check
+    # 2. Contrôle de sécurité
     check = validate_sql(raw_sql, [db.table_name], db.get_columns())
     if not check.ok:
-        entry["error"] = f"Query blocked by the security check: {check.message}"
+        entry["error"] = f"Requête bloquée par le contrôle de sécurité : {check.message}"
         return entry
     entry["sql"] = check.sql
 
-    # 3. Execute
+    # 3. Exécution
     try:
         result = db.run_query(check.sql)
     except Exception as error:
-        entry["error"] = f"SQL execution error: {error}"
+        entry["error"] = f"Erreur d'exécution SQL : {error}"
         return entry
     entry["df"] = result
 
-    # 4. Chart and summary
+    # 4. Graphique et résumé
     entry["fig"] = auto_chart(result)
     try:
         entry["summary"] = summarize_result(question, result)
     except Exception as error:
-        entry["summary"] = f"(Summary unavailable: {error})"
+        entry["summary"] = f"(Résumé indisponible : {error})"
     return entry
 
 
 def render_entry(entry: dict, key: int) -> None:
     """Display one assistant answer."""
     if entry["sql"]:
-        with st.expander("Generated SQL query"):
+        with st.expander("Requête SQL générée"):
             st.code(entry["sql"], language="sql")
     if entry["error"]:
         st.error(entry["error"])
@@ -116,8 +124,8 @@ def render_entry(entry: dict, key: int) -> None:
         st.plotly_chart(entry["fig"], key=f"chart_{key}")
 
 
-# ---------- Chat ----------
-st.subheader("2. Ask a question")
+# ---------- Discussion ----------
+st.subheader("2. Posez une question")
 
 if "messages" not in st.session_state:
     st.session_state["messages"] = []
@@ -128,12 +136,12 @@ for i, entry in enumerate(st.session_state["messages"]):
     with st.chat_message("assistant"):
         render_entry(entry, i)
 
-question = st.chat_input("Ask a question about your data...")
+question = st.chat_input("Posez une question sur vos données...")
 if question:
     with st.chat_message("user"):
         st.write(question)
     with st.chat_message("assistant"):
-        with st.spinner("Thinking..."):
+        with st.spinner("Réflexion en cours..."):
             entry = answer_question(question)
         st.session_state["messages"].append(entry)
         render_entry(entry, len(st.session_state["messages"]) - 1)
