@@ -3,7 +3,7 @@ import streamlit as st
 from core.charts import auto_chart
 from core.database import Database
 from core.llm import generate_sql, summarize_result , fix_sql
-from core.loader import data_quality, get_column_info, load_file
+from core.loader import clean_data, data_quality, get_column_info, load_file
 from core.sql_guard import validate_sql
 
 TABLE_NAME = "data"
@@ -34,7 +34,7 @@ if uploaded is not None:
                 db.load_dataframe(df, TABLE_NAME)
                 st.session_state.update(
                     file_id=file_id, df=df, db=db, messages=[],
-                    quality=data_quality(df),
+                    quality=data_quality(df), cleaning=None,
                 )
         except Exception as error:
             st.sidebar.error(f"Impossible de charger le fichier : {error}")
@@ -70,6 +70,19 @@ with st.expander("Qualité des données"):
              "valeurs aberrantes": [count for _, count in ranked]},
             hide_index=True,
         )
+    
+    if st.session_state.get("cleaning") is None:
+        if st.button("Nettoyer les données"):
+            cleaned, actions = clean_data(df)
+            new_db = Database()
+            new_db.load_dataframe(cleaned, TABLE_NAME)
+            st.session_state.update(df=cleaned, db=new_db, messages=[],
+                                    quality=data_quality(cleaned), cleaning=actions)
+            st.rerun()
+    else:
+        st.write("Opérations effectuées :")
+        for action in st.session_state["cleaning"]:
+            st.write(f"- {action}")
 
 
 # ---------- Pipeline ----------
