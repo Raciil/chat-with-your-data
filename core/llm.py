@@ -141,6 +141,8 @@ Rules:
 - Return ONLY the corrected SQL query. No explanation, no markdown.
 - Write a single SELECT statement. Never modify data.
 - Use ONLY the table and the exact column names listed below.
+- The corrected query MUST be different from the failed one.
+- If a column does not exist, replace it with the closest real column from the list below.
 
 {schema_text}
 

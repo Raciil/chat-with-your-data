@@ -2,11 +2,12 @@ import streamlit as st
 
 from core.charts import auto_chart
 from core.database import Database
-from core.llm import generate_sql, summarize_result
+from core.llm import generate_sql, summarize_result , fix_sql
 from core.loader import data_quality, get_column_info, load_file
 from core.sql_guard import validate_sql
 
 TABLE_NAME = "data"
+MAX_RETRIES = 2
 
 st.set_page_config(page_title="Discutez avec vos données", page_icon="💬", layout="wide")
 st.title("💬 Discutez avec vos données")
@@ -74,36 +75,48 @@ with st.expander("Qualité des données"):
 # ---------- Pipeline ----------
 def answer_question(question: str) -> dict:
     """Run the full pipeline and return everything needed to display the answer."""
-    entry = {"question": question, "sql": None, "df": None,
-             "fig": None, "summary": None, "error": None}
+    entry = {"question": question, "sql": None, "df": None, "fig": None,
+             "summary": None, "error": None, "attempts": []}
 
     # 1. Le modèle écrit la requête SQL
     try:
-        raw_sql = generate_sql(question, db.get_schema_text())
+        sql = generate_sql(question, db.get_schema_text())
     except Exception as error:
         entry["error"] = f"Impossible de joindre le modèle de langage. Ollama est-il lancé ? ({error})"
         return entry
-    entry["sql"] = raw_sql
 
-    # 2. Contrôle de sécurité
-    check = validate_sql(raw_sql, [db.table_name], db.get_columns())
-    if not check.ok:
-        entry["error"] = f"Requête bloquée par le contrôle de sécurité : {check.message}"
-        return entry
-    entry["sql"] = check.sql
+    # 2-3. Contrôle de sécurité puis exécution, avec correction automatique
+    for attempt in range(MAX_RETRIES + 1):
+        check = validate_sql(sql, [db.table_name], db.get_columns())
+        if check.ok:
+            try:
+                entry["df"] = db.run_query(check.sql)
+                entry["sql"] = check.sql
+                break
+            except Exception as error:
+                problem = f"Erreur d'exécution SQL : {error}"
+        else:
+            problem = f"Requête bloquée par le contrôle de sécurité : {check.message}"
 
-    # 3. Exécution
-    try:
-        result = db.run_query(check.sql)
-    except Exception as error:
-        entry["error"] = f"Erreur d'exécution SQL : {error}"
-        return entry
-    entry["df"] = result
+        entry["sql"] = sql
+        entry["attempts"].append({"sql": sql, "error": problem})
+        if attempt == MAX_RETRIES:
+            entry["error"] = problem
+            return entry
+        try:
+            new_sql = fix_sql(question, db.get_schema_text(), sql, problem)
+        except Exception as error:
+            entry["error"] = f"Impossible de joindre le modèle de langage ({error})"
+            return entry
+        if new_sql.strip() == sql.strip():
+            entry["error"] = problem
+            return entry
+        sql = new_sql
 
     # 4. Graphique et résumé
-    entry["fig"] = auto_chart(result)
+    entry["fig"] = auto_chart(entry["df"])
     try:
-        entry["summary"] = summarize_result(question, result)
+        entry["summary"] = summarize_result(question, entry["df"])
     except Exception as error:
         entry["summary"] = f"(Résumé indisponible : {error})"
     return entry
@@ -114,6 +127,11 @@ def render_entry(entry: dict, key: int) -> None:
     if entry["sql"]:
         with st.expander("Requête SQL générée"):
             st.code(entry["sql"], language="sql")
+    if entry["attempts"]:
+        with st.expander(f"Corrections automatiques ({len(entry['attempts'])})"):
+            for number, attempt in enumerate(entry["attempts"], 1):
+                st.write(f"Tentative {number} : {attempt['error']}")
+                st.code(attempt["sql"], language="sql")
     if entry["error"]:
         st.error(entry["error"])
         return
