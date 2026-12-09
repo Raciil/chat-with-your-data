@@ -119,3 +119,30 @@ def data_quality(df: pd.DataFrame) -> dict:
         "missing_cells": int(df.isna().sum().sum()),
         "outliers": outliers,
     }
+
+
+def clean_data(df: pd.DataFrame):
+    """Clean a dataset: remove duplicates, fill missing values.
+
+    Returns the cleaned table and the list of operations performed.
+    """
+    actions = []
+
+    cleaned = df.drop_duplicates().copy()
+    actions.append(f"Lignes en double supprimées : {len(df) - len(cleaned)}")
+
+    for col in cleaned.columns:
+        missing = int(cleaned[col].isna().sum())
+        if missing == 0:
+            continue
+        is_number = (pd.api.types.is_numeric_dtype(cleaned[col])
+                     and not pd.api.types.is_bool_dtype(cleaned[col]))
+        if is_number:
+            value = cleaned[col].median()
+            cleaned[col] = cleaned[col].fillna(value)
+            actions.append(f"{col} : {missing} valeurs manquantes remplacées par la médiane ({value:g})")
+        else:
+            cleaned[col] = cleaned[col].fillna("Inconnu")
+            actions.append(f"{col} : {missing} valeurs manquantes remplacées par « Inconnu »")
+
+    return cleaned, actions
