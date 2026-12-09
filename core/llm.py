@@ -131,3 +131,31 @@ Answer:"""
         options={"temperature": 0.2},
     )
     return response["message"]["content"].strip()
+
+
+def fix_sql(question: str, schema_text: str, bad_sql: str, error: str) -> str:
+    """Ask the model to correct a SQL query that failed, using the error message."""
+    prompt = f"""You are an expert in DuckDB SQL. The query below failed. Fix it.
+
+Rules:
+- Return ONLY the corrected SQL query. No explanation, no markdown.
+- Write a single SELECT statement. Never modify data.
+- Use ONLY the table and the exact column names listed below.
+
+{schema_text}
+
+Question: {question}
+
+Failed query:
+{bad_sql}
+
+Error message:
+{error}
+
+Corrected SQL:"""
+    response = ollama.chat(
+        model=MODEL_NAME,
+        messages=[{"role": "user", "content": prompt}],
+        options={"temperature": 0},
+    )
+    return clean_sql(response["message"]["content"])

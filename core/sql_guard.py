@@ -11,7 +11,7 @@ from sqlglot.errors import ParseError
 
 MAX_ROWS = 1000
 
-# Statement types that modify data or the database (second safety layer)
+
 _BLOCKED_NAMES = [
     "Insert", "Update", "Delete", "Drop", "Create", "Alter", "AlterTable",
     "Command", "Merge", "Copy", "Pragma", "Attach", "Detach", "Set",
@@ -19,7 +19,7 @@ _BLOCKED_NAMES = [
 ]
 BLOCKED_NODES = tuple(getattr(exp, n) for n in _BLOCKED_NAMES if hasattr(exp, n))
 
-# DuckDB functions that can read files or the system
+
 BLOCKED_FUNCTIONS = {"glob", "getenv", "query", "query_table", "sniff_csv"}
 BLOCKED_PREFIXES = ("read_", "parquet_", "duckdb_", "iceberg_", "delta_")
 
